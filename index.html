@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lua Deobfuscator</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#131b2e;--line:#293650;--text:#e8eefc;--muted:#9aa9c2;--accent:#69a7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:22px}h1{margin:0 0 6px;font-size:27px}p{color:var(--muted);line-height:1.5}
+.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:14px 0}
+button,.filelabel{background:#203657;color:white;border:1px solid #35527e;border-radius:9px;padding:10px 14px;font-weight:600;cursor:pointer}
+button.primary{background:#2368c9;border-color:#3985ef}button:hover,.filelabel:hover{filter:brightness(1.15)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.panel h2{font-size:15px;margin:0 0 9px}textarea{width:100%;height:55vh;min-height:300px;resize:vertical;background:#080d18;color:#dce8ff;border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.55 ui-monospace,monospace;tab-size:4}
+input[type=file]{display:none}.status{min-height:24px;color:#9dc4ff;font-size:13px}.note{font-size:13px;background:#101a2b;border-left:3px solid var(--accent);padding:10px 12px;border-radius:6px}
+#drop{border:2px dashed #47658e;border-radius:12px;padding:18px;text-align:center;color:var(--muted);margin:12px 0}#drop.over{background:#172945;border-color:#83b7ff;color:white}
+@media(max-width:760px){main{padding:14px}.grid{grid-template-columns:1fr}textarea{height:38vh;min-height:240px}h1{font-size:23px}}
+</style></head>
+<body><main>
+<h1>Lua Deobfuscator</h1><p>Website GitHub Pages untuk memuat dan memeriksa file Lua langsung dari browser. Tidak perlu memasang apa pun di MonetLoader.</p>
+<div id="drop">Drop file <b>.lua</b> di sini, atau pilih file dari perangkat.</div>
+<div class="toolbar"><label class="filelabel" for="file">Pilih file .lua</label><input id="file" type="file" accept=".lua,.txt">
+<button class="primary" id="run">Proses / Beautify</button><button id="copy">Salin hasil</button><button id="download">Download hasil .lua</button><button id="clear">Bersihkan</button></div>
+<div class="grid"><section class="panel"><h2>Input Lua</h2><textarea id="src" spellcheck="false" placeholder="Kode Lua akan tampil di sini..."></textarea></section>
+<section class="panel"><h2>Hasil</h2><textarea id="out" spellcheck="false" placeholder="Hasil proses akan tampil di sini..."></textarea></section></div>
+<p class="status" id="status" role="status">Siap. File diproses lokal di browser.</p>
+<div class="note"><b>Catatan:</b> Tool ini merapikan format Lua dan mencoba decode literal Base64 yang dikenali. Obfuscation kompleks seperti VM, enkripsi berkunci, atau perubahan alur kontrol tidak otomatis dapat dipulihkan. Jangan jalankan hasil yang belum ditinjau. File tidak diunggah ke server.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),src=$('src'),out=$('out'),status=$('status');
+function say(s){status.textContent=s}
+function loadFile(f){if(!f)return;if(!/\.(lua|txt)$/i.test(f.name)){say('Pilih file .lua atau .txt.');return}const r=new FileReader();r.onload=()=>{src.value=String(r.result||'');out.value='';say('Berhasil memuat: '+f.name)};r.onerror=()=>say('Gagal membaca file.');r.readAsText(f)}
+$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+const drop=$('drop');['dragenter','dragover'].forEach(v=>drop.addEventListener(v,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(v=>drop.addEventListener(v,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+function decodeBase64(code){return code.replace(/(["'])([A-Za-z0-9+/]{12,}={0,2})\1/g,(all,q,s)=>{try{const b=atob(s),bytes=Uint8Array.from(b,c=>c.charCodeAt(0)),v=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!/^[\x09\x0A\x0D\x20-\x7E]+$/.test(v))return all;return q+v.replaceAll('\\','\\\\').replaceAll(q,'\\'+q)+q}catch(_){return all}})}
+function formatLua(s){let result='',indent=0,quote=null,longEnd=null,i=0,line=true;const pad=()=>{if(line){result+='    '.repeat(Math.max(0,indent));line=false}},nl=()=>{result=result.replace(/[ \t]+$/,'');if(!result.endsWith('\n'))result+='\n';line=true};
+while(i<s.length){if(line&&/\s/.test(s[i])){i++;continue}if(!quote&&!longEnd&&s.startsWith('--',i)){pad();let j=s.indexOf('\n',i);if(j<0)j=s.length;result+=s.slice(i,j);i=j;nl();continue}
+if(!quote&&!longEnd&&s[i]==='['){const m=s.slice(i).match(/^\[(=*)\[/);if(m){longEnd=']'+m[1]+']';pad();result+=m[0];i+=m[0].length;continue}}
+if(longEnd){if(s.startsWith(longEnd,i)){result+=longEnd;i+=longEnd.length;longEnd=null}else result+=s[i++];continue}
+if(quote){result+=s[i];if(s[i]==='\\'&&i+1<s.length){result+=s[i+1];i+=2;continue}if(s[i]===quote)quote=null;i++;continue}
+if(s[i]==='"'||s[i]==="'"){pad();quote=s[i];result+=s[i++];continue}if(s[i]==='\n'){nl();i++;continue}if(/\s/.test(s[i])){if(!line&&!result.endsWith(' '))result+=' ';i++;continue}
+if(s.startsWith('end',i)&&!/[\w]/.test(s[i+3]||'')){indent=Math.max(0,indent-1);pad();result+='end';i+=3;continue}
+if(s.startsWith('until',i)&&!/[\w]/.test(s[i+5]||'')){indent=Math.max(0,indent-1);pad();result+='until';i+=5;continue}
+pad();result+=s[i++];const m=result.match(/\b(function|then|do|repeat)\s*$/);if(m){indent++;nl()}if(result.endsWith(';'))nl()}return result.trim()+'\n'}
+$('run').onclick=()=>{if(!src.value.trim()){say('Masukkan atau drop file Lua terlebih dahulu.');return}out.value=formatLua(decodeBase64(src.value));say('Selesai: formatter + percobaan decode Base64. Proteksi kompleks mungkin tetap tidak terbuka.')};
+$('copy').onclick=async()=>{if(!out.value){say('Belum ada hasil.');return}try{await navigator.clipboard.writeText(out.value);say('Hasil disalin.')}catch(_){out.select();say('Pilih teks lalu salin manual.')}};
+$('download').onclick=()=>{if(!out.value){say('Belum ada hasil.');return}const u=URL.createObjectURL(new Blob([out.value],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='deobfuscated.lua';a.click();URL.revokeObjectURL(u);say('File hasil diunduh.')};
+$('clear').onclick=()=>{src.value='';out.value='';$('file').value='';say('Kolom dibersihkan.')};
+</script></body></html>
